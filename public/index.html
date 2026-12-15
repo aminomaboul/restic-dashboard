@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Restic Dashboard</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <h1 id="title">Restic Dashboard</h1>
+      <div class="meta">
+        <span id="updated">—</span>
+        <button id="refresh" type="button" title="Lancer une collecte et rafraîchir">↻</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div id="banner" class="banner" hidden></div>
+
+    <section class="tiles" id="tiles" aria-label="Résumé"></section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Derniers snapshots par tag</h2>
+        <input id="filter" type="search" placeholder="Filtrer (tag, hôte, chemin…)" autocomplete="off">
+      </div>
+      <div class="table-wrap">
+        <table id="table">
+          <thead>
+            <tr>
+              <th data-sort="status">Statut</th>
+              <th data-sort="tag">Tag</th>
+              <th data-sort="host">Hôte</th>
+              <th data-sort="time">Dernier backup</th>
+              <th data-sort="duration" class="num">Durée</th>
+              <th data-sort="files" class="num">Fichiers</th>
+              <th data-sort="added" class="num">Ajouté</th>
+              <th data-sort="total" class="num">Taille</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <p id="empty" class="empty" hidden>Aucun snapshot à afficher.</p>
+    </section>
+
+    <section class="charts" id="charts" aria-label="Historique"></section>
+
+    <footer class="foot" id="foot"></footer>
+  </main>
+
+  <script src="/charts.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
