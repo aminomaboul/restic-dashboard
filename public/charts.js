@@ -134,6 +134,7 @@
     const by = data[def.key] || {};
     return (data.hosts || [])
       .map((h, i) => ({
+        host: h,                                     // clé stable (masquage via la légende)
         name: h || '(hôte inconnu)',
         cls: 's' + (i % 6),                          // même hôte = même couleur sur tous les graphiques
         pts: (by[h] || []).map(([t, v]) => [t, def.kind === 'minutes' ? v / 60 : v]),
@@ -232,9 +233,42 @@
     });
   }
 
+  // ---------- état partagé par les 4 graphiques : période et hôtes masqués (mémorisés) ----------
+  const prefs = {
+    get(k, d) { try { const v = localStorage.getItem('restic-dash:' + k); return v == null ? d : JSON.parse(v); } catch (_) { return d; } },
+    set(k, v) { try { localStorage.setItem('restic-dash:' + k, JSON.stringify(v)); } catch (_) { /* stockage indisponible */ } },
+  };
+  const PERIODS = [[7, '7 j'], [30, '30 j'], [90, '90 j'], [0, 'Tout']];
+  let period = prefs.get('period', 0);
+  if (!PERIODS.some(([d]) => d === period)) period = 0;
+  const hidden = new Set(prefs.get('hidden', []));
+  let lastData = null;
+  let barEl = null;
+
+  // Ne garde que la fenêtre [t0, ...] : la valeur en vigueur à t0 devient le premier point
+  function clip(pts, t0) {
+    let i = 0;
+    while (i < pts.length && pts[i][0] <= t0) i++;
+    return i === 0 ? pts : [[t0, pts[i - 1][1]], ...pts.slice(i)];
+  }
+
   function mount(root) {
     root.innerHTML = '';
     charts.length = 0;
+
+    barEl = document.createElement('div');
+    barEl.className = 'charts-bar';
+    barEl.innerHTML = '<span>Période</span><div class="seg" role="group" aria-label="Période">' +
+      PERIODS.map(([d, label]) => `<button type="button" data-days="${d}">${label}</button>`).join('') + '</div>';
+    barEl.addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-days]');
+      if (!b) return;
+      period = +b.dataset.days;
+      prefs.set('period', period);
+      render();
+    });
+    root.appendChild(barEl);
+
     for (const def of DEFS) {
       const el = document.createElement('section');
       el.className = 'panel chart';
@@ -243,32 +277,58 @@
       root.appendChild(el);
       const ch = { def, series: [], t0: 0, t1: 0, msg: 'Chargement…',
                    body: el.querySelector('.chart-body'), legend: el.querySelector('.legend') };
+      // clic sur un hôte de la légende : le masque/affiche sur les graphiques « par hôte » et remet les axes à l'échelle
+      ch.legend.addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-host]');
+        if (!b) return;
+        const h = b.dataset.host;
+        if (hidden.has(h)) hidden.delete(h); else hidden.add(h);
+        prefs.set('hidden', [...hidden]);
+        render();
+      });
       new ResizeObserver(() => draw(ch)).observe(ch.body);
       charts.push(ch);
     }
   }
 
-  function update(data) {
-    data = data || {};
+  function render() {
+    const data = lastData || {};
     const err = data.error;
-    let t0 = Infinity, t1 = data.until || 0;
-    for (const ch of charts) {
-      ch.series = err ? [] : buildSeries(ch.def, data);
-      for (const s of ch.series) {
-        t0 = Math.min(t0, s.pts[0][0]);
-        t1 = Math.max(t1, s.pts[s.pts.length - 1][0]);
-      }
+    const base = charts.map((ch) => (err ? [] : buildSeries(ch.def, data)));
+
+    // axe du temps commun à tous les graphiques
+    let first = Infinity, t1 = data.until || 0;
+    for (const list of base) for (const s of list) {
+      first = Math.min(first, s.pts[0][0]);
+      t1 = Math.max(t1, s.pts[s.pts.length - 1][0]);
     }
-    for (const ch of charts) {
-      ch.t0 = isFinite(t0) ? t0 : 0;                 // axe du temps commun à tous les graphiques
+    if (!isFinite(first)) first = t1;
+    const t0 = period ? Math.max(first, t1 - period * 86400) : first;
+
+    if (barEl) barEl.querySelectorAll('button').forEach((b) =>
+      b.setAttribute('aria-pressed', String(+b.dataset.days === period)));
+
+    charts.forEach((ch, i) => {
+      const all = base[i];
+      ch.series = all.filter((s) => !hidden.has(s.host))
+        .map((s) => ({ ...s, pts: clip(s.pts, t0) }))
+        .filter((s) => s.pts.length);
+      ch.t0 = t0;
       ch.t1 = t1;
-      ch.msg = err ? 'Historique indisponible : ' + err : 'Pas encore de données.';
+      ch.msg = err ? 'Historique indisponible : ' + err
+        : all.length && !ch.series.length ? 'Aucun hôte affiché : clique sur un nom dans la légende.'
+        : 'Pas encore de données.';
       ch.legend.innerHTML = ch.def.single
-        ? (ch.series.length && ch.series[0].pts.length < 2
-            ? '<span class="hint">Historique en cours de constitution</span>' : '')
-        : ch.series.map((s) => `<span class="${s.cls}"><i></i>${esc(s.name)}</span>`).join('');
+        ? (all.length && all[0].pts.length < 2 ? '<span class="hint">Historique en cours de constitution</span>' : '')
+        : all.map((s) => `<button type="button" class="${s.cls}${hidden.has(s.host) ? ' off' : ''}" ` +
+            `data-host="${esc(s.host)}" aria-pressed="${!hidden.has(s.host)}" title="Afficher / masquer"><i></i>${esc(s.name)}</button>`).join('');
       draw(ch);
-    }
+    });
+  }
+
+  function update(data) {
+    lastData = data || {};
+    render();
   }
 
   window.ResticCharts = { mount, update };

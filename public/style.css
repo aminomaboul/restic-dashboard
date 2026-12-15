@@ -123,6 +123,13 @@ tr.detail td { background: var(--bg); padding: 0px 16px 0px; white-space: normal
 
 .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--muted); }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend button {
+  display: inline-flex; align-items: center; gap: 6px; padding: 2px 4px; margin: 0;
+  background: none; border: 0; border-radius: 4px; color: inherit; font: inherit; cursor: pointer;
+}
+.legend button:hover { color: var(--text); background: var(--bg); }
+.legend button.off { opacity: .45; text-decoration: line-through; }
+.legend button.off i { background: var(--muted); }
 .legend i { width: 14px; height: 3px; border-radius: 2px; background: var(--sc); }
 .legend .hint { font-style: italic; }
 
@@ -148,3 +155,10 @@ tr.detail td { background: var(--bg); padding: 0px 16px 0px; white-space: normal
 .tip-row { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
 .tip-row i { width: 8px; height: 8px; border-radius: 50%; background: var(--sc); }
 .tip-row b { margin-left: auto; padding-left: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.charts-bar { display: flex; align-items: center; justify-content: flex-end; gap: 10px; color: var(--muted); font-size: 12px; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; background: var(--surface); }
+.seg button { border: 0; background: none; color: var(--muted); font: inherit; padding: 5px 12px; cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--border); }
+.seg button:hover { color: var(--text); }
+.seg button[aria-pressed="true"] { background: var(--bg); color: var(--accent); font-weight: 600; }
