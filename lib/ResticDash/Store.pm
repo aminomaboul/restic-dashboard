@@ -10,8 +10,8 @@ use File::Path qw(make_path);
 # L'écriture est atomique (fichier temporaire + rename).
 
 sub new {
-    my ($class, $config) = @_;
-    return bless { file => $config->cache_file }, $class;
+    my ($class, $config, %opt) = @_;
+    return bless { file => $opt{file} // $config->cache_file, empty => $opt{empty} }, $class;
 }
 
 sub write {
@@ -30,6 +30,7 @@ sub write {
 sub read {
     my ($self) = @_;
     my $file = $self->{file};
+    return { %{ $self->{empty} } } if !-e $file && $self->{empty};
     if (!-e $file) {
         return { ok => JSON::PP::false, generated_at => undef, groups => [],
                  error => 'Aucune donnée : collect.pl n\'a pas encore été exécuté.' };

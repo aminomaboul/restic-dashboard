@@ -64,21 +64,23 @@ sub _run_json {
     return $data;
 }
 
-sub _run {
-    my ($self, @args) = @_;
+# Version qui ne lève pas d'erreur si restic échoue : retourne ($status, $stdout, $stderr, $timed_out, $timeout).
+# Options : timeout (secondes, 0 = illimité), prefix (commande préfixe, ex. nice).
+sub _exec {
+    my ($self, $opt, @args) = @_;
     my $c = $self->{config};
 
     my $repo = $c->get('restic', 'repo')
         or die "restic.repo n'est pas défini dans la configuration\n";
 
-    my @cmd = ($c->get('restic', 'bin'), '-r', $repo, @args, '--no-lock');
+    my @cmd = (@{ $opt->{prefix} || [] }, $c->get('restic', 'bin'), '-r', $repo, @args, '--no-lock');
 
     local $ENV{RESTIC_PASSWORD} = $c->get('restic', 'password')
         if length($c->get('restic', 'password') // '');
     local $ENV{RESTIC_PASSWORD_FILE} = $c->get('restic', 'password_file')
         if length($c->get('restic', 'password_file') // '');
 
-    my $timeout = $c->get('restic', 'timeout') || 0;
+    my $timeout = exists $opt->{timeout} ? ($opt->{timeout} || 0) : ($c->get('restic', 'timeout') || 0);
 
     pipe(my $out_r, my $out_w) or die "pipe: $!\n";
     pipe(my $err_r, my $err_w) or die "pipe: $!\n";
@@ -112,6 +114,12 @@ sub _run {
     my $status = $?;
     $stderr = decode('UTF-8', $stderr);
 
+    return ($status, $stdout, $stderr, $timed_out, $timeout);
+}
+
+sub _run {
+    my ($self, @args) = @_;
+    my ($status, $stdout, $stderr, $timed_out, $timeout) = $self->_exec({}, @args);
     die "restic: délai dépassé (${timeout}s)\n" if $timed_out;
     if ($status != 0) {
         $stderr =~ s/\s+$//;
@@ -119,6 +127,35 @@ sub _run {
         die "restic a échoué (code $code): " . ($stderr || 'aucune sortie') . "\n";
     }
     return $stdout;
+}
+
+# restic check. Options : subset ('' = structure seule, sinon "2%" ou "1/10"), timeout, low_priority.
+# Retourne { ok, exit_code, message } (message = fin de la sortie de restic).
+sub check {
+    my ($self, %o) = @_;
+    my @args = ('check');
+    push @args, "--read-data-subset=$o{subset}" if length($o{subset} // '');
+
+    my @prefix;
+    if ($o{low_priority}) {
+        # on n'utilise nice / ionice que s'ils fonctionnent dans cet environnement (ex. conteneur)
+        for my $p (['nice', '-n', '19'], ['ionice', '-c3']) {
+            push @prefix, @$p if system(join(' ', @$p) . ' true >/dev/null 2>&1') == 0;
+        }
+    }
+
+    my ($status, $stdout, $stderr, $timed_out, $timeout) =
+        $self->_exec({ timeout => $o{timeout}, prefix => \@prefix }, @args);
+    my $code = $status >> 8;
+
+    my $text = join "\n", grep { length } map { s/\s+$//r } ($stdout, $stderr);
+    my @lines = split /\n/, $text;
+    @lines = @lines[-10 .. -1] if @lines > 10;
+    my $message = join "\n", @lines;
+    $message = "délai dépassé (${timeout}s)" if $timed_out;
+    $message = substr($message, -800) if length $message > 800;
+
+    return { ok => ($status == 0 && !$timed_out) ? 1 : 0, exit_code => $code, message => $message };
 }
 
 # "2026-11-17T01:15:01.609228934+01:00" -> epoch (les fuseaux peuvent différer entre snapshots)

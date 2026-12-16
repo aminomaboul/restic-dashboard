@@ -9,6 +9,7 @@
     filter: '',
     open: new Set(),
     timer: null,
+    check: null,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -111,20 +112,25 @@
   // 48 -> "2 j", 36 -> "36 h"
   const span = (h) => (h % 24 === 0 ? h / 24 + ' j' : h + ' h');
 
+  // Tuile « Intégrité » : résultat du dernier restic check (check.pl)
+  function integrityTile() {
+    const c = state.check;
+    if (!state.cfg.check_enabled) return ['Intégrité', 'Désactivé', '', 'section [check] de config.ini'];
+    if (!c || !c.finished_at) return ['Intégrité', '—', '', 'en attente du premier check'];
+    if (!c.ok) return ['Intégrité', 'Erreur', 'crit', String(c.message || '').split('\n').pop().slice(0, 80)];
+    const what = c.read_data_subset ? `structure + données ${c.read_data_subset}` : 'structure';
+    return ['Intégrité', 'OK', 'ok', `${ago(Date.now() - c.finished_at * 1000)} · ${what}`];
+  }
+
   function renderTiles(list) {
     const d = state.data || {};
     const count = (s) => list.filter((r) => r.status === s).length;
     const latest = list.reduce((m, r) => (r.t != null && r.t > m ? r.t : m), 0);
     const totalSize = list.reduce((n, r) => n + (r.total || 0), 0);
     const snaps = d.total_snapshots ?? list.reduce((n, r) => n + r.count, 0);
-    // "error": null  ->  Collecte OK
-    const collect = !d.generated_at ? null : (d.ok === true && !d.error);
     const tiles = [
       ['Snapshots', int(snaps), '', `${int(list.length)} tag${list.length > 1 ? 's' : ''}`],
-      ['Collecte', collect === null ? '—' : collect ? 'OK' : 'Erreur',
-        collect === null ? '' : collect ? 'ok' : 'crit',
-        !d.generated_at ? 'pas encore de collecte'
-          : collect ? ago(Date.now() - d.generated_at * 1000) : String(d.error || '').slice(0, 80)],
+      integrityTile(),
       ['OK', int(count('ok')), 'ok', `< ${span(state.cfg.warn_after_hours)}`],
       ['Critiques', int(count('crit')), count('crit') ? 'crit' : '', `> ${span(state.cfg.critical_after_hours)}`],
       ['Dernier backup', latest ? ago(Date.now() - latest) : '—', '', latest ? fullDate(latest) : ''],
@@ -218,6 +224,10 @@
     } catch (e) {
       state.data = { error: 'Impossible de joindre le serveur : ' + e.message, groups: [] };
     }
+    try {
+      const res = await fetch('/api/check', { cache: 'no-store' });
+      state.check = res.ok ? await res.json() : null;
+    } catch (_) { state.check = null; }
     render();
     loadHistory();
   }

@@ -38,6 +38,18 @@ mkdir -p "$(dirname "$CRONTAB_FILE")" "$APP_DIR/data"
 echo "$EXPR . $ENV_FILE; cd $APP_DIR && $(command -v perl) $APP_DIR/collect.pl >> /proc/1/fd/1 2>&1" > "$CRONTAB_FILE"
 echo "entrypoint: collecte planifiée '$EXPR' (TZ=${TZ:-UTC})"
 
+# vérification d'intégrité (restic check) : seulement si [check] enabled = true dans config.ini
+CHECK_EXPR=$(perl -I"$APP_DIR/lib" -MResticDash::Config \
+  -e 'my $c = ResticDash::Config->load; print $c->check_enabled ? $c->get("check", "expression") : ""')
+if [ -n "$CHECK_EXPR" ]; then
+  if [ "$(printf '%s' "$CHECK_EXPR" | wc -w)" -ne 5 ]; then
+    echo "entrypoint: expression cron [check] invalide : '$CHECK_EXPR' (5 champs attendus)" >&2
+    exit 1
+  fi
+  echo "$CHECK_EXPR . $ENV_FILE; cd $APP_DIR && $(command -v perl) $APP_DIR/check.pl >> /proc/1/fd/1 2>&1" >> "$CRONTAB_FILE"
+  echo "entrypoint: vérification d'intégrité planifiée '$CHECK_EXPR'"
+fi
+
 crond -b -l 8 -L /dev/stdout
 
 # première collecte en arrière-plan : la page a des données sans attendre le cron

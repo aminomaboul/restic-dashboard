@@ -7,7 +7,7 @@ use JSON::PP;
 use File::Spec;
 
 # Petit serveur HTTP/1.0 basé sur IO::Socket::INET.
-#   GET/HEAD  : page statique + /api/snapshots, /api/config, /healthz
+#   GET/HEAD  : page statique + /api/snapshots, /api/check, /api/history, /api/config, /healthz
 #   POST      : /api/refresh (lance collect.pl puis renvoie le nouveau JSON)
 # Un process fils par connexion ; suffisant pour un dashboard perso.
 
@@ -29,6 +29,9 @@ sub new {
         store  => $args{store},
     }, $class;
     $self->{public} = File::Spec->catdir($args{config}->root, 'public');
+    require ResticDash::Store;
+    $self->{check_store} = ResticDash::Store->new($args{config}, file => $args{config}->check_file,
+        empty => { ok => undef, finished_at => undef });
     return $self;
 }
 
@@ -103,8 +106,12 @@ sub _handle {
             warn_after_hours     => $c->get('dashboard', 'warn_after_hours') + 0,
             critical_after_hours => $c->get('dashboard', 'critical_after_hours') + 0,
             refresh_seconds      => $c->get('dashboard', 'refresh_seconds') + 0,
+            check_enabled        => $c->check_enabled ? JSON::PP::true : JSON::PP::false,
         };
         return $self->_send($client, 200, $MIME{json}, _json($conf), $head, { 'Cache-Control' => 'no-store' });
+    }
+    if ($path eq '/api/check') {
+        return $self->_send($client, 200, $MIME{json}, _json($self->{check_store}->read), $head, { 'Cache-Control' => 'no-store' });
     }
     if ($path eq '/api/history') {
         return $self->_send($client, 200, $MIME{json}, _json($self->_history), $head, { 'Cache-Control' => 'no-store' });

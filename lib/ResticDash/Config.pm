@@ -20,6 +20,10 @@ my %DEFAULTS = (
     cron   => { expression => '*/30 * * * *' },
     data   => { cache_file => 'data/snapshots.json' },
     history => { db_file => 'data/history.sqlite' },
+    check  => {
+        enabled => 0, expression => '0 4 * * 0', read_data_subset => '',
+        timeout => 7200, low_priority => 1, file => 'data/check.json',
+    },
     dashboard => {
         title                => 'Restic Dashboard',
         warn_after_hours     => 48,
@@ -89,6 +93,14 @@ sub resolve_path {
 }
 
 sub cache_file { $_[0]->resolve_path($_[0]->get('data', 'cache_file')) }
+sub check_file { $_[0]->resolve_path($_[0]->get('check', 'file')) }
+
+# Booléen d'un fichier INI : 1 / true / yes / on
+sub flag {
+    my ($self, $section, $key) = @_;
+    return (($self->get($section, $key) // '') =~ /^(?:1|true|yes|on)$/i) ? 1 : 0;
+}
+sub check_enabled { $_[0]->flag('check', 'enabled') }
 sub history_db { $_[0]->resolve_path($_[0]->get('history', 'db_file')) }
 
 1;
